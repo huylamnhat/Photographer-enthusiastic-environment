@@ -62,4 +62,8 @@ class ApiConstants {
 
   // Reviews
   static const String reviews = '/reviews';
+
+  // AI Assistant (Gemini RAG)
+  static const String aiStatus = '/ai/status';
+  static const String aiChat = '/ai/chat';
 }

@@ -524,6 +524,54 @@ class ApiService {
     }
   }
 
+  // AI Photography Assistant (Gemini RAG)
+  Future<Map<String, dynamic>> getAiStatus() async {
+    try {
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.aiStatus}'),
+        headers: _headers(),
+      );
+      final data = jsonDecode(res.body);
+      if (data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+    } catch (_) {}
+    return {'success': false, 'configured': false};
+  }
+
+  Future<Map<String, dynamic>> chatWithAi(
+    String message, {
+    List<Map<String, String>> history = const [],
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.aiChat}'),
+        headers: _headers(),
+        body: jsonEncode({
+          'message': message,
+          'history': history,
+        }),
+      );
+      final data = jsonDecode(res.body);
+      if (data is Map && data['success'] == true && data['data'] is Map) {
+        return {
+          'success': true,
+          'data': Map<String, dynamic>.from(data['data'] as Map),
+        };
+      }
+      return {
+        'success': false,
+        'message': (data is Map ? data['message'] : null)?.toString() ??
+            'Không thể nhận phản hồi từ Trợ lý AI.',
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể kết nối máy chủ Trợ lý AI. Vui lòng thử lại.',
+      };
+    }
+  }
+
   // Film Lab Portal Live Interaction
   Future<Map<String, dynamic>> getLabKanban({String? labId}) async {
     try {

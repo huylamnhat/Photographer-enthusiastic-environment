@@ -13,6 +13,7 @@ const userRoutes = require('./userRoutes');
 const adminRoutes = require('./adminRoutes');
 const labManagementRoutes = require('./labManagementRoutes');
 const shippingRoutes = require('./shippingRoutes');
+const aiRoutes = require('./aiRoutes');
 
 router.use('/auth', authRoutes);
 router.use('/labs', labRoutes);
@@ -27,6 +28,7 @@ router.use('/admin', adminRoutes);
 router.use('/lab-portal', labManagementRoutes);
 router.use('/lab', labManagementRoutes);
 router.use('/shipping', shippingRoutes);
+router.use('/ai', aiRoutes);
 
 const { getDbStatus } = require('../config/db');
 

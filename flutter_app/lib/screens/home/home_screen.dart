@@ -15,6 +15,7 @@ import 'lab_detail_screen.dart';
 import 'create_order_screen.dart';
 import '../orders/order_detail_screen.dart';
 import '../orders/order_list_screen.dart';
+import '../community/ai_assistant_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -340,6 +341,16 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Trợ lý AI Nhiếp ảnh (Gemini)',
+            icon: const Icon(Icons.auto_awesome, size: 20, color: AppColors.primary),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AiAssistantScreen()),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Đồng bộ tiến độ & thông báo từ Lab',
             icon: _loadingOrder

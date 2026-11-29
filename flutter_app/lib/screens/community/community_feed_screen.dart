@@ -7,6 +7,7 @@ import '../../models/community_model.dart';
 import 'post_detail_screen.dart';
 import 'create_post_screen.dart';
 import 'events_screen.dart';
+import 'ai_assistant_screen.dart';
 import 'profile_screen.dart';
 
 class CommunityFeedScreen extends StatefulWidget {
@@ -127,6 +128,16 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen>
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.auto_awesome, size: 20, color: AppColors.primary),
+            tooltip: 'Trợ lý AI Nhiếp ảnh (Gemini)',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const AiAssistantScreen()),
+              );
+            },
+          ),
           IconButton(
             icon: _loading && !isPhotowalkTab
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))

@@ -51,4 +51,8 @@ module.exports = {
     mobile: (process.env.AHAMOVE_MOBILE || '').trim(),
     allowProduction: process.env.AHAMOVE_ALLOW_PRODUCTION === 'true',
   },
+  GEMINI: {
+    apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    model: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+  },
 };
