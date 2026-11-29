@@ -98,3 +98,36 @@ class AdminDisputeSeverityBadge extends StatelessWidget {
 
     late final String label;
     late final Color bgColor;
+late final Color textColor;
+
+    if (upper == 'CRITICAL') {
+      label = 'Khẩn cấp';
+      bgColor = const Color(0xFFFEE2E2);
+      textColor = const Color(0xFF991B1B);
+    } else if (upper == 'HIGH') {
+      label = 'Ưu tiên cao';
+      bgColor = const Color(0xFFFEF3C7);
+      textColor = const Color(0xFF92400E);
+    } else {
+      label = 'Thông thường';
+      bgColor = const Color(0xFFF1F5F9);
+      textColor = const Color(0xFF334155);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      ),
+    );
+  }
+}
