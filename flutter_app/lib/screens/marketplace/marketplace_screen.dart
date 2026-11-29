@@ -3,6 +3,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_typography.dart';
 import '../../core/mock/mock_test_assets.dart';
 import '../../core/services/api_service.dart';
+import '../../models/listing_model.dart';
 import 'listing_detail_screen.dart';
 import 'create_listing_screen.dart';
 import 'my_listings_screen.dart';
@@ -35,6 +36,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           '${l.price.toStringAsFixed(0).replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}đ';
       return {
         'id': l.listingId,
+        'model': l,
         'title': l.title,
         'category': l.category,
         'condition': l.condition,
@@ -46,7 +48,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         'lens': 'Ống kính tiêu chuẩn theo máy',
         'shutter': 'Cơ khí đã kiểm tra tốc độ',
         'meter': 'Đo sáng hoạt động tốt',
-        'verified': l.status == 'ACTIVE',
+        'verified': l.status == 'ACTIVE' || l.isSold,
+        'isSeller': l.isSeller,
+        'isBuyer': l.isBuyer,
+        'isSold': l.isSold,
         'desc': l.description,
       };
     }).toList();
@@ -226,14 +231,22 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               ),
               itemBuilder: (context, index) {
                 final item = filtered[index];
+                final listingModel = item['model'] as ListingModel?;
+                final isSeller = item['isSeller'] == true;
+                final isBuyer = item['isBuyer'] == true;
+                final isSold = item['isSold'] == true;
                 return InkWell(
-                  onTap: () {
-                    Navigator.push(
+                  onTap: () async {
+                    await Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => ListingDetailScreen(listingData: item),
+                        builder: (_) => ListingDetailScreen(
+                          listing: listingModel,
+                          listingData: item,
+                        ),
                       ),
                     );
+                    _loadListings();
                   },
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
@@ -251,7 +264,23 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                             fit: StackFit.expand,
                             children: [
                               MockTestAssets.image(item['image'], fit: BoxFit.cover),
-                              if (item['verified'] == true)
+                              if (isSold)
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: isBuyer ? AppColors.success : AppColors.danger,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                    child: Text(
+                                      isBuyer ? 'BẠN ĐÃ MUA' : 'ĐÃ BÁN',
+                                      style: AppTypography.dataMono.copyWith(fontSize: 8, color: Colors.white, fontWeight: FontWeight.bold),
+                                    ),
+                                  ),
+                                )
+                              else if (item['verified'] == true)
                                 Positioned(
                                   top: 6,
                                   left: 6,
@@ -271,6 +300,22 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                                           style: AppTypography.dataMono.copyWith(fontSize: 8, color: Colors.white, fontWeight: FontWeight.bold),
                                         ),
                                       ],
+                                    ),
+                                  ),
+                                ),
+                              if (isSeller)
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primary,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                    child: Text(
+                                      'CỦA BẠN',
+                                      style: AppTypography.dataMono.copyWith(fontSize: 8, color: Colors.white, fontWeight: FontWeight.bold),
                                     ),
                                   ),
                                 ),

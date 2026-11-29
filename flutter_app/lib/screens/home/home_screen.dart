@@ -157,7 +157,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       final msg = (n['message'] ?? '').toString();
                       final ordId = (n['order_id'] ?? '').toString();
                       final driveLink = (n['drive_link'] ?? '').toString();
-                      final isComp = n['type'] == 'COMPENSATION' || n['type'] == 'REFUND';
+                      final buyerZaloUrl = (n['buyer_zalo_url'] ?? '').toString();
+                      final isComp = n['type'] == 'COMPENSATION' || n['type'] == 'REFUND' || n['type'] == 'MARKETPLACE_SOLD';
 
                       return Container(
                         margin: const EdgeInsets.only(bottom: 10),
@@ -219,6 +220,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                     label: const Text('Copy Link Drive', style: TextStyle(fontSize: 11)),
                                   ),
                                 ],
+                                if (buyerZaloUrl.isNotEmpty)
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      openUrlInNewTab(buyerZaloUrl);
+                                    },
+                                    icon: const Icon(Icons.chat_rounded, size: 13, color: Color(0xFF0068FF)),
+                                    label: const Text(
+                                      'Nhắn Zalo người mua',
+                                      style: TextStyle(fontSize: 11, color: Color(0xFF0068FF)),
+                                    ),
+                                  ),
                                 if (ordId.isNotEmpty)
                                   TextButton.icon(
                                     onPressed: () {

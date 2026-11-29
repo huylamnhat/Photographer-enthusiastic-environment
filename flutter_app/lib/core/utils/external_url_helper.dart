@@ -9,11 +9,16 @@ Future<bool> openExternalPaymentUrl(String rawUrl) async {
   if (uri == null) return false;
 
   try {
-    return await launchUrl(
+    final ok = await launchUrl(
       uri,
       mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
       webOnlyWindowName: '_blank',
     );
+    if (ok) return true;
+  } catch (_) {}
+
+  try {
+    return await launchUrl(uri, mode: LaunchMode.platformDefault);
   } catch (_) {
     return false;
   }

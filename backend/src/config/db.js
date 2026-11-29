@@ -797,9 +797,10 @@ async function syncStoreFromSqlServer() {
       });
     });
 
-    // 7. Marketplace Listings
+    // 7. Marketplace Listings & Transactions
     const listingsRes = await runQuery(`
-      SELECT el.*, u.user_code, u.full_name AS seller_name, u.avatar_url AS seller_avatar,
+      SELECT el.*, u.user_code, u.full_name AS seller_name, u.email AS seller_email,
+             u.phone AS seller_phone, u.avatar_url AS seller_avatar,
              ec.name AS category_name,
              (SELECT TOP 1 li.image_url FROM Listing_Image li WHERE li.listing_id = el.listing_id ORDER BY li.sort_order) AS primary_image
       FROM Equipment_Listing el
@@ -807,25 +808,63 @@ async function syncStoreFromSqlServer() {
       JOIN Equipment_Category ec ON ec.category_id = el.category_id
       ORDER BY el.created_at DESC
     `);
+    const txnsRes = await runQuery(`
+      SELECT mt.txn_id, mt.listing_id, mt.buyer_id, mt.agreed_price, mt.status, mt.created_at,
+             u.user_code AS buyer_user_code, u.full_name AS buyer_name,
+             u.email AS buyer_email, u.phone AS buyer_phone,
+             u.address_text AS buyer_address, u.avatar_url AS buyer_avatar
+      FROM Marketplace_Transaction mt
+      JOIN Users u ON u.user_id = mt.buyer_id
+      WHERE mt.status <> 'CANCELLED'
+      ORDER BY mt.created_at DESC
+    `).catch(() => ({ recordset: [] }));
     store.mockListings.length = 0;
     listingsRes.recordset.forEach(l => {
+      const txnsForListing = (txnsRes.recordset || [])
+        .filter(t => Number(t.listing_id) === Number(l.listing_id))
+        .map(t => ({
+          txn_id: `txn-${t.txn_id}`,
+          db_txn_id: Number(t.txn_id),
+          buyer_id: t.buyer_user_code || `usr-${t.buyer_id}`,
+          buyer_db_id: Number(t.buyer_id),
+          full_name: t.buyer_name || 'Người mua MiniLab',
+          phone: t.buyer_phone || '',
+          zalo: t.buyer_phone || '',
+          email: t.buyer_email || '',
+          address: t.buyer_address || '',
+          note: '',
+          avatar_url: t.buyer_avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+          agreed_price: Number(t.agreed_price || l.price || 0),
+          status: t.status || 'AGREED',
+          purchased_at: safeIsoDate(t.created_at),
+        }));
+      const latestBuyer = txnsForListing[0] || null;
+      const effectiveStatus =
+        l.status === 'PENDING_APPROVAL'
+          ? 'PENDING_REVIEW'
+          : (latestBuyer && l.status === 'ACTIVE' ? 'SOLD' : l.status);
       store.mockListings.push({
         listing_id: l.listing_code || `mkt-${l.listing_id}`,
+        db_listing_id: Number(l.listing_id),
         seller_id: l.user_code || `usr-${l.seller_id}`,
+        seller_db_id: Number(l.seller_id),
         seller_name: l.seller_name,
+        seller_email: l.seller_email || '',
         seller_avatar: l.seller_avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
         title: l.title,
         category: l.category_name,
         condition: l.condition_note || l.item_condition,
         price: Number(l.price || 0),
-        status: l.status === 'PENDING_APPROVAL' ? 'PENDING_REVIEW' : l.status,
-        moderation_status: l.status === 'ACTIVE' ? 'APPROVED' : (l.status === 'REJECTED' ? 'REJECTED' : 'PENDING'),
+        status: effectiveStatus,
+        moderation_status: (l.status === 'ACTIVE' || l.status === 'SOLD') ? 'APPROVED' : (l.status === 'REJECTED' ? 'REJECTED' : 'PENDING'),
         rejection_reason: l.reject_reason || '',
         location: l.location_text || 'Hà Nội',
-        phone_contact: l.contact_phone,
-        zalo_contact: l.contact_zalo || l.contact_phone,
+        phone_contact: l.contact_phone || l.seller_phone || '',
+        zalo_contact: l.contact_zalo || l.contact_phone || l.seller_phone || '',
         image_urls: l.primary_image ? [l.primary_image] : ['https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?w=800'],
         description: l.description || '',
+        buyer_info: latestBuyer,
+        transactions: txnsForListing,
         created_at: safeIsoDate(l.created_at),
       });
     });

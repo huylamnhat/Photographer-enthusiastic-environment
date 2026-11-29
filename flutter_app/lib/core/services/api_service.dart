@@ -291,6 +291,71 @@ class ApiService {
     return [];
   }
 
+  Future<List<ListingModel>> getMyMarketplacePurchases() async {
+    try {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}/marketplace/my-purchases?_t=$ts'),
+        headers: _headers(),
+      );
+      final data = jsonDecode(res.body);
+      if (data['success'] == true && data['data'] is List) {
+        return (data['data'] as List).map((l) => ListingModel.fromJson(l)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  Future<ListingModel?> getMarketplaceListingById(String listingId) async {
+    try {
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.marketplaceListings}/$listingId?_t=$ts'),
+        headers: _headers(),
+      );
+      final data = jsonDecode(res.body);
+      if (data['success'] == true && data['data'] is Map) {
+        return ListingModel.fromJson(Map<String, dynamic>.from(data['data'] as Map));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<Map<String, dynamic>> buyMarketplaceListing(
+    String listingId, {
+    String? buyerPhone,
+    String? buyerZalo,
+    String? buyerAddress,
+    String? note,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.marketplaceListings}/$listingId/buy'),
+        headers: _headers(),
+        body: jsonEncode({
+          if (buyerPhone != null) 'buyer_phone': buyerPhone,
+          if (buyerZalo != null) 'buyer_zalo': buyerZalo,
+          if (buyerAddress != null) 'buyer_address': buyerAddress,
+          if (note != null) 'note': note,
+        }),
+      );
+      final data = jsonDecode(res.body);
+      return {
+        'success': data['success'] == true,
+        'message': (data['message'] ?? '').toString(),
+        'listing': data['data'] is Map
+            ? ListingModel.fromJson(Map<String, dynamic>.from(data['data'] as Map))
+            : null,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể kết nối máy chủ để đặt mua. Vui lòng thử lại.',
+        'listing': null,
+      };
+    }
+  }
+
   Future<ListingModel?> createMarketplaceListing(Map<String, dynamic> body) async {
     try {
       final res = await http.post(

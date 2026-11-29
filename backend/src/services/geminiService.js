@@ -32,23 +32,41 @@ function tokenize(text = '') {
     .filter((w) => w.length >= 2);
 }
 
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+]);
+
+const ACTIVE_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
+];
+
 function getRuntimeGeminiConfig() {
   let apiKey = (process.env.GEMINI_API_KEY || config.GEMINI?.apiKey || '').trim();
-  let model = (process.env.GEMINI_MODEL || config.GEMINI?.model || 'gemini-2.5-flash').trim();
+  let model = (process.env.GEMINI_MODEL || config.GEMINI?.model || 'gemini-3.5-flash').trim();
 
-  if (!apiKey) {
-    try {
-      const envPath = path.resolve(__dirname, '../../.env');
-      const parsed = dotenv.config({ path: envPath, override: false }).parsed || {};
-      if (parsed.GEMINI_API_KEY) {
-        apiKey = String(parsed.GEMINI_API_KEY).trim();
-        process.env.GEMINI_API_KEY = apiKey;
-      }
-      if (parsed.GEMINI_MODEL) {
-        model = String(parsed.GEMINI_MODEL).trim();
-        process.env.GEMINI_MODEL = model;
-      }
-    } catch (_) {}
+  try {
+    const envPath = path.resolve(__dirname, '../../.env');
+    const parsed = dotenv.config({ path: envPath, override: false }).parsed || {};
+    if (!apiKey && parsed.GEMINI_API_KEY) {
+      apiKey = String(parsed.GEMINI_API_KEY).trim();
+      process.env.GEMINI_API_KEY = apiKey;
+    }
+    if (parsed.GEMINI_MODEL) {
+      model = String(parsed.GEMINI_MODEL).trim();
+    }
+  } catch (_) {}
+
+  if (!model || DEPRECATED_GEMINI_MODELS.has(model.toLowerCase())) {
+    model = ACTIVE_FALLBACK_MODELS[0];
   }
 
   return { apiKey, model };
@@ -82,9 +100,9 @@ function retrieveRagContext(query, user = {}) {
     return `Đơn ${o.order_id} tại ${o.lab_name || 'Lab'}: ${films || 'Tráng & scan'} (${o.status})`;
   });
 
-  // 2. Active Community & Expert Articles
+  // 2. Active Community & Expert Articles (exclude HIDDEN, REPORTED, and locked authors)
   const visiblePosts = mockCommunityPosts.filter((p) => {
-    if (p.status === 'HIDDEN') return false;
+    if (p.status === 'HIDDEN' || p.status === 'REPORTED') return false;
     const author = mockUsers.find(
       (u) =>
         u.user_id === p.author_id ||
@@ -303,7 +321,7 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents }) {
         contents,
         generationConfig: {
           temperature: 0.65,
-          maxOutputTokens: 900,
+          maxOutputTokens: 2048,
         },
       }),
     });
@@ -318,7 +336,8 @@ async function callGeminiRest({ apiKey, model, systemInstruction, contents }) {
 
     const parts = json?.candidates?.[0]?.content?.parts || [];
     const text = parts
-      .map((p) => (typeof p.text === 'string' ? p.text : ''))
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
       .join('\n')
       .trim();
 
@@ -376,7 +395,8 @@ async function generatePhotographyAnswer({ message, history = [], user = {} }) {
   }
   contents.push({ role: 'user', parts: [{ text: cleanMessage }] });
 
-  const candidateModels = Array.from(new Set([model, 'gemini-2.5-flash', 'gemini-2.0-flash']));
+  const candidateModels = Array.from(new Set([model, ...ACTIVE_FALLBACK_MODELS]))
+    .filter((m) => m && !DEPRECATED_GEMINI_MODELS.has(String(m).toLowerCase()));
   let lastError = null;
 
   for (const candidate of candidateModels) {
@@ -399,8 +419,14 @@ async function generatePhotographyAnswer({ message, history = [], user = {} }) {
       };
     } catch (err) {
       lastError = err;
-      // Only try fallback model on 404 (model not found)
-      if (err.status !== 404) {
+      const isRetryable =
+        err.status === 404 ||
+        err.status === 429 ||
+        err.status === 500 ||
+        err.status === 502 ||
+        err.status === 503 ||
+        err.name === 'AbortError';
+      if (!isRetryable) {
         break;
       }
     }
