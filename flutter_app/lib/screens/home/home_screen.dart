@@ -10,13 +10,11 @@ import '../../core/utils/local_image_picker.dart';
 import '../../providers/auth_provider.dart';
 import '../../models/order_model.dart';
 import '../../models/lab_model.dart';
-import '../../models/community_model.dart';
 import 'lab_search_screen.dart';
 import 'lab_detail_screen.dart';
 import 'create_order_screen.dart';
 import '../orders/order_detail_screen.dart';
 import '../orders/order_list_screen.dart';
-import '../community/events_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -29,7 +27,6 @@ class _HomeScreenState extends State<HomeScreen> {
   OrderModel? _latestOrder;
   List<OrderModel> _allOrders = [];
   List<LabModel> _labs = [];
-  List<EventModel> _events = [];
   List<Map<String, dynamic>> _notifications = [];
   bool _loadingOrder = false;
   Timer? _refreshTimer;
@@ -105,23 +102,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final results = await Future.wait([
       ApiService().getOrders(),
       ApiService().getLabs(),
-      ApiService().getEvents(),
       ApiService().getNotifications(),
     ]);
     if (!mounted) return;
     final orders = results[0] as List<OrderModel>;
     final labs = results[1] as List<LabModel>;
-    final events = results[2] as List<EventModel>;
-    final notifications = results[3] as List<Map<String, dynamic>>;
+    final notifications = results[2] as List<Map<String, dynamic>>;
     _lastSyncSignature = _computeOrderSignature(orders, notifications);
     setState(() {
       _allOrders = orders;
       _latestOrder = orders.isNotEmpty ? orders.first : null;
       if (labs.isNotEmpty) {
         _labs = labs;
-      }
-      if (events.isNotEmpty) {
-        _events = events;
       }
       _notifications = notifications;
       _loadingOrder = false;
@@ -936,126 +928,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 verified: true,
               ),
             ],
-            const SizedBox(height: 24),
-
-            // Community Event Warm Paper Banner
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceSunken,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.outline),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.local_activity_outlined, size: 14, color: AppColors.primary),
-                          const SizedBox(width: 6),
-                          Text(
-                            'CỘNG ĐỒNG ANALOG',
-                            style: AppTypography.labelCaps.copyWith(
-                              letterSpacing: 1.0,
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        'Sắp diễn ra',
-                        style: AppTypography.labelCaps.copyWith(color: AppColors.inkMuted),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _events.isNotEmpty
-                                  ? _events.first.title
-                                  : 'Photowalk Mùa Hoa Sưa - Dạo Phố Cùng Máy Cơ',
-                              style: AppTypography.cardTitle,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              _events.isNotEmpty
-                                  ? _events.first.description
-                                  : 'Buổi giao lưu chụp ảnh đường phố đầu xuân, hướng dẫn đo sáng bằng mắt (Sunny 16) và bố cục đời thường.',
-                              style: AppTypography.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Container(
-                        width: 50,
-                        height: 50,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceRaised,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.outline),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              'THÁNG 3',
-                              style: AppTypography.labelCaps.copyWith(
-                                fontSize: 9,
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            Text(
-                              '15',
-                              style: AppTypography.metric.copyWith(fontSize: 16),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        _events.isNotEmpty
-                            ? '${_events.first.registeredCount}/${_events.first.maxSlots} người tham gia'
-                            : '3/30 người tham gia',
-                        style: AppTypography.dataMono.copyWith(fontSize: 11, color: AppColors.inkMuted),
-                      ),
-                      ElevatedButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const EventsScreen()),
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                          elevation: 0,
-                        ),
-                        child: Text('Đăng ký', style: AppTypography.button.copyWith(fontSize: 12)),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
             const SizedBox(height: 24),
 
             // Micro Footer

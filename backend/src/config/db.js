@@ -908,28 +908,60 @@ async function syncStoreFromSqlServer() {
       });
     });
 
-    // 9. Events (Workshops & Photowalks)
+    // 9. Events (Workshops & Photowalks) & Registrations
     const eventsRes = await runQuery(`
-      SELECT e.*, u.full_name AS host_name,
+      SELECT e.*, u.user_code AS host_user_code, u.full_name AS host_name,
+             u.email AS host_email, u.avatar_url AS host_avatar,
              (SELECT COUNT(*) FROM Event_Registration er WHERE er.event_id = e.event_id AND er.status IN ('REGISTERED', 'ATTENDED')) AS attendees_count
       FROM Event e
       JOIN Users u ON u.user_id = e.host_id
       ORDER BY e.start_at ASC
     `);
+    const eventRegsRes = await runQuery(`
+      SELECT er.registration_id, er.event_id, er.user_id, er.status, er.registered_at,
+             u.user_code, u.full_name, u.email, u.phone, u.avatar_url
+      FROM Event_Registration er
+      JOIN Users u ON u.user_id = er.user_id
+      WHERE er.status IN ('REGISTERED', 'ATTENDED')
+      ORDER BY er.registered_at DESC
+    `);
     store.mockEvents.length = 0;
     eventsRes.recordset.forEach(e => {
+      const regs = eventRegsRes.recordset
+        .filter(r => Number(r.event_id) === Number(e.event_id))
+        .map(r => ({
+          registration_id: String(r.registration_id),
+          user_id: r.user_code || `usr-${r.user_id}`,
+          db_user_id: Number(r.user_id),
+          full_name: r.full_name || 'Thành viên MiniLab',
+          email: r.email || '',
+          phone: r.phone || '',
+          avatar_url: r.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+          status: r.status || 'REGISTERED',
+          registered_at: safeIsoDate(r.registered_at),
+        }));
       store.mockEvents.push({
         event_id: e.event_code || `evt-${e.event_id}`,
+        db_event_id: Number(e.event_id),
+        host_id: e.host_user_code || `usr-${e.host_id}`,
+        host_db_id: Number(e.host_id),
+        host_name: e.host_name || 'Người tổ chức',
+        host_email: e.host_email || '',
+        host_avatar: e.host_avatar || 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150',
         title: e.title,
-        host_name: `${e.host_name} (Expert)`,
         type: e.event_type,
         date: safeIsoDate(e.start_at),
+        end_date: safeIsoDate(e.end_at),
         location: e.venue,
         max_participants: Number(e.capacity || 20),
-        current_participants: Number(e.attendees_count || 0),
+        max_slots: Number(e.capacity || 20),
+        registered_count: regs.length,
+        current_participants: regs.length,
         fee: Number(e.fee || 0),
+        status: e.status || 'OPEN',
         cover_image: e.cover_image_url || 'https://images.unsplash.com/photo-1528127269322-539801943592?w=800',
         description: e.description || '',
+        registrations: regs,
       });
     });
 

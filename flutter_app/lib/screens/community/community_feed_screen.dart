@@ -10,22 +10,56 @@ import 'events_screen.dart';
 import 'profile_screen.dart';
 
 class CommunityFeedScreen extends StatefulWidget {
-  const CommunityFeedScreen({super.key});
+  final int initialTabIndex;
+
+  const CommunityFeedScreen({super.key, this.initialTabIndex = 0});
 
   @override
   State<CommunityFeedScreen> createState() => _CommunityFeedScreenState();
 }
 
-class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
+class _CommunityFeedScreenState extends State<CommunityFeedScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
+  final GlobalKey<PhotowalkListSectionState> _photowalkKey =
+      GlobalKey<PhotowalkListSectionState>();
+
   String _selectedCategory = 'Tất cả';
   bool _loading = false;
+  int _photowalkCount = 0;
 
   List<Map<String, dynamic>> _posts = [];
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
+    );
+    _tabController.addListener(() {
+      if (mounted) {
+        setState(() {});
+        if (_tabController.index == 1 && !_tabController.indexIsChanging) {
+          _photowalkKey.currentState?.reload(silent: true);
+        }
+      }
+    });
     _loadPosts();
+    _preloadPhotowalkCount();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _preloadPhotowalkCount() async {
+    final events = await ApiService().getEvents();
+    if (!mounted) return;
+    setState(() => _photowalkCount = events.length);
   }
 
   Future<void> _loadPosts() async {
@@ -62,6 +96,7 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isPhotowalkTab = _tabController.index == 1;
     final filtered = _posts.where((p) {
       if (_selectedCategory == 'Tất cả') return true;
       return p['category'].toString().toLowerCase().contains(_selectedCategory.toLowerCase());
@@ -74,10 +109,6 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
         backgroundColor: AppColors.surfaceRaised,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: AppColors.outline, height: 1),
-        ),
         title: Row(
           children: [
             Container(
@@ -97,20 +128,16 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
         ),
         actions: [
           IconButton(
-            icon: _loading
+            icon: _loading && !isPhotowalkTab
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.refresh, size: 20, color: AppColors.primary),
-            tooltip: 'Làm mới diễn đàn',
-            onPressed: _loadPosts,
-          ),
-          IconButton(
-            icon: const Icon(Icons.event_outlined, size: 20),
-            tooltip: 'Sự kiện Photowalk',
+            tooltip: isPhotowalkTab ? 'Làm mới Photowalk' : 'Làm mới diễn đàn',
             onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const EventsScreen()),
-              );
+              if (isPhotowalkTab) {
+                _photowalkKey.currentState?.reload();
+              } else {
+                _loadPosts();
+              }
             },
           ),
           IconButton(
@@ -125,22 +152,99 @@ class _CommunityFeedScreenState extends State<CommunityFeedScreen> {
           ),
           const SizedBox(width: 8),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(44),
+          child: Container(
+            decoration: const BoxDecoration(
+              color: AppColors.surfaceRaised,
+              border: Border(
+                top: BorderSide(color: AppColors.outline, width: 1),
+                bottom: BorderSide(color: AppColors.outline, width: 1),
+              ),
+            ),
+            child: TabBar(
+              controller: _tabController,
+              labelColor: AppColors.primary,
+              unselectedLabelColor: AppColors.inkMuted,
+              indicatorColor: AppColors.primary,
+              indicatorWeight: 2.5,
+              labelStyle: AppTypography.cardTitle.copyWith(fontSize: 13),
+              unselectedLabelStyle: AppTypography.bodySmall.copyWith(fontSize: 13),
+              tabs: [
+                const Tab(
+                  height: 42,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.forum_outlined, size: 16),
+                      SizedBox(width: 6),
+                      Text('Diễn đàn'),
+                    ],
+                  ),
+                ),
+                Tab(
+                  height: 42,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.directions_walk, size: 16),
+                      const SizedBox(width: 6),
+                      Text(_photowalkCount > 0 ? 'Photowalk ($_photowalkCount)' : 'Photowalk'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         elevation: 2,
-        icon: const Icon(Icons.edit, size: 18),
-        label: Text('Soạn bài viết', style: AppTypography.button),
+        icon: Icon(isPhotowalkTab ? Icons.add_location_alt_outlined : Icons.edit, size: 18),
+        label: Text(
+          isPhotowalkTab ? 'Tạo Photowalk' : 'Soạn bài viết',
+          style: AppTypography.button,
+        ),
         onPressed: () async {
-          await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const CreatePostScreen()),
-          );
-          _loadPosts();
+          if (isPhotowalkTab) {
+            await showCreatePhotowalkDialog(
+              context,
+              onCreated: () => _photowalkKey.currentState?.reload(),
+            );
+          } else {
+            await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const CreatePostScreen()),
+            );
+            _loadPosts();
+          }
         },
       ),
-      body: SingleChildScrollView(
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildForumTab(filtered),
+          PhotowalkListSection(
+            key: _photowalkKey,
+            onCountChanged: (count) {
+              if (mounted && _photowalkCount != count) {
+                setState(() => _photowalkCount = count);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForumTab(List<Map<String, dynamic>> filtered) {
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: _loadPosts,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(left: 16, right: 16, top: 16, bottom: 90),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -312,41 +312,358 @@ exports.toggleLike = async (req, res) => {
   });
 };
 
+// Events & Photowalks Helpers
+function matchesUserRecord(target = {}, user = {}) {
+  if (!user) return false;
+  if (target.user_id && user.user_id && String(target.user_id) === String(user.user_id)) {
+    return true;
+  }
+  if (
+    target.db_user_id &&
+    user.db_user_id &&
+    Number(target.db_user_id) > 0 &&
+    Number(target.db_user_id) === Number(user.db_user_id)
+  ) {
+    return true;
+  }
+  if (
+    target.email &&
+    user.email &&
+    String(target.email).toLowerCase() === String(user.email).toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isEventHost(event, user) {
+  if (!event || !user) return false;
+  if (event.host_id && user.user_id && String(event.host_id) === String(user.user_id)) {
+    return true;
+  }
+  if (
+    event.host_db_id &&
+    user.db_user_id &&
+    Number(event.host_db_id) > 0 &&
+    Number(event.host_db_id) === Number(user.db_user_id)
+  ) {
+    return true;
+  }
+  if (
+    event.host_email &&
+    user.email &&
+    String(event.host_email).toLowerCase() === String(user.email).toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getActiveEventRegistrations(event) {
+  if (!event || !Array.isArray(event.registrations)) return [];
+  return event.registrations.filter(
+    r => !r.status || r.status === 'REGISTERED' || r.status === 'ATTENDED'
+  );
+}
+
+function enrichEventForUser(event, user) {
+  const activeRegs = getActiveEventRegistrations(event);
+  const count = activeRegs.length;
+  const maxSlots = Number(event.max_participants || event.max_slots || 20);
+  const hostFlag = isEventHost(event, user);
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN';
+  const registeredFlag = !hostFlag && activeRegs.some(r => matchesUserRecord(r, user));
+
+  event.registered_count = count;
+  event.current_participants = count;
+
+  return {
+    ...event,
+    max_participants: maxSlots,
+    max_slots: maxSlots,
+    registered_count: count,
+    current_participants: count,
+    remaining_slots: Math.max(0, maxSlots - count),
+    is_host: hostFlag,
+    is_registered: registeredFlag,
+    can_view_registrations: hostFlag || isAdmin,
+    registrations: (hostFlag || isAdmin) ? activeRegs : [],
+  };
+}
+
 // Events & Workshops
 exports.getAllEvents = (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const user = req.user || {};
+  const data = mockEvents.map(ev => enrichEventForUser(ev, user));
   return res.json({
     success: true,
-    count: mockEvents.length,
-    data: mockEvents
+    count: data.length,
+    data
   });
 };
 
 exports.getEventById = (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const { id } = req.params;
-  const event = mockEvents.find(e => e.event_id === id);
+  const user = req.user || {};
+  const event = mockEvents.find(e => e.event_id === id || String(e.db_event_id) === String(id));
   if (!event) {
     return res.status(404).json({ success: false, message: 'Không tìm thấy sự kiện' });
   }
   return res.json({
     success: true,
-    data: event
+    data: enrichEventForUser(event, user)
   });
 };
 
-exports.registerEvent = (req, res) => {
+exports.getEventRegistrations = (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const { id } = req.params;
-  const event = mockEvents.find(e => e.event_id === id);
+  const user = req.user || {};
+  const event = mockEvents.find(e => e.event_id === id || String(e.db_event_id) === String(id));
   if (!event) {
     return res.status(404).json({ success: false, message: 'Không tìm thấy sự kiện' });
   }
 
-  event.is_registered = true;
-  event.registered_count += 1;
+  const hostFlag = isEventHost(event, user);
+  const isAdmin = String(user.role || '').toUpperCase() === 'ADMIN';
+  if (!hostFlag && !isAdmin) {
+    return res.status(403).json({
+      success: false,
+      message: 'Chỉ người tổ chức (Host) sự kiện mới có quyền xem danh sách người đăng ký.'
+    });
+  }
+
+  const activeRegs = getActiveEventRegistrations(event);
+  return res.json({
+    success: true,
+    event_id: event.event_id,
+    title: event.title,
+    registered_count: activeRegs.length,
+    max_participants: Number(event.max_participants || event.max_slots || 20),
+    data: activeRegs
+  });
+};
+
+exports.createEvent = async (req, res) => {
+  const user = req.user || {};
+  const {
+    title,
+    type,
+    description,
+    location,
+    venue,
+    date,
+    start_at,
+    max_participants,
+    capacity,
+    fee,
+    cover_image
+  } = req.body || {};
+
+  const cleanTitle = String(title || '').trim();
+  const cleanLocation = String(location || venue || '').trim();
+  if (!cleanTitle || !cleanLocation) {
+    return res.status(400).json({
+      success: false,
+      message: 'Vui lòng nhập đầy đủ tiêu đề và địa điểm tổ chức.'
+    });
+  }
+
+  const normalizedType = String(type || 'PHOTOWALK').toUpperCase() === 'WORKSHOP' ? 'WORKSHOP' : 'PHOTOWALK';
+  const maxSlots = Math.max(2, Math.min(500, Number(max_participants || capacity || 20) || 20));
+  const numericFee = Math.max(0, Number(fee || 0) || 0);
+  const startDate = new Date(date || start_at || Date.now() + 7 * 24 * 3600 * 1000);
+  const validStart = isNaN(startDate.getTime()) ? new Date(Date.now() + 7 * 24 * 3600 * 1000) : startDate;
+  const endDate = new Date(validStart.getTime() + 4 * 3600 * 1000);
+
+  const eventCode = `evt-${Date.now().toString().slice(-5)}`;
+  const newEvent = {
+    event_id: eventCode,
+    db_event_id: 0,
+    host_id: user.user_id || 'usr-001',
+    host_db_id: Number(user.db_user_id) || 0,
+    host_name: user.full_name || 'Thành viên MiniLab',
+    host_email: user.email || '',
+    host_avatar: user.avatar_url || 'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150',
+    title: cleanTitle,
+    type: normalizedType,
+    date: validStart.toISOString(),
+    end_date: endDate.toISOString(),
+    location: cleanLocation,
+    max_participants: maxSlots,
+    max_slots: maxSlots,
+    registered_count: 0,
+    current_participants: 0,
+    fee: numericFee,
+    status: 'OPEN',
+    cover_image: String(cover_image || '').trim() || (
+      normalizedType === 'PHOTOWALK'
+        ? 'https://images.unsplash.com/photo-1528127269322-539801943592?w=800'
+        : 'https://images.unsplash.com/photo-1516035069371-29a1b244cc32?w=800'
+    ),
+    description: String(description || '').trim() || 'Giao lưu chụp ảnh phim cùng cộng đồng MiniLab.',
+    registrations: [],
+  };
+
+  const esc = (v) => String(v || '').replace(/'/g, "''");
+  const startSql = validStart.toISOString().replace('T', ' ').slice(0, 19);
+  const endSql = endDate.toISOString().replace('T', ' ').slice(0, 19);
+  const dbHostId = Number(user.db_user_id) || 0;
+  const insertRes = await runQuery(`
+    DECLARE @hostUserId INT = ${dbHostId > 0 ? dbHostId : `(SELECT TOP 1 user_id FROM Users WHERE user_code = '${esc(newEvent.host_id)}' OR email = '${esc(newEvent.host_email)}')`};
+    IF @hostUserId IS NOT NULL
+    BEGIN
+      INSERT INTO Event (event_code, host_id, event_type, title, description, venue, cover_image_url, start_at, end_at, capacity, fee, status)
+      VALUES ('${esc(eventCode)}', @hostUserId, '${normalizedType}', N'${esc(newEvent.title)}', N'${esc(newEvent.description)}', N'${esc(newEvent.location)}', '${esc(newEvent.cover_image)}', '${startSql}', '${endSql}', ${maxSlots}, ${numericFee}, 'OPEN');
+      SELECT CAST(SCOPE_IDENTITY() AS INT) AS new_event_id;
+    END
+  `).catch(() => null);
+
+  if (insertRes?.recordset?.[0]?.new_event_id) {
+    newEvent.db_event_id = Number(insertRes.recordset[0].new_event_id);
+  }
+
+  mockEvents.unshift(newEvent);
+
+  return res.status(201).json({
+    success: true,
+    message: 'Tạo sự kiện Photowalk thành công!',
+    data: enrichEventForUser(newEvent, user)
+  });
+};
+
+exports.registerEvent = async (req, res) => {
+  const { id } = req.params;
+  const user = req.user || {};
+  const event = mockEvents.find(e => e.event_id === id || String(e.db_event_id) === String(id));
+  if (!event) {
+    return res.status(404).json({ success: false, message: 'Không tìm thấy sự kiện' });
+  }
+
+  if (isEventHost(event, user)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Bạn là người tổ chức (Host) nên không thể tự đăng ký Photowalk của chính mình.'
+    });
+  }
+
+  if (!Array.isArray(event.registrations)) {
+    event.registrations = [];
+  }
+
+  const activeRegs = getActiveEventRegistrations(event);
+  if (activeRegs.some(r => matchesUserRecord(r, user))) {
+    return res.status(400).json({
+      success: false,
+      message: 'Bạn đã đăng ký sự kiện này rồi.',
+      data: enrichEventForUser(event, user)
+    });
+  }
+
+  const maxSlots = Number(event.max_participants || event.max_slots || 20);
+  if (activeRegs.length >= maxSlots) {
+    return res.status(400).json({
+      success: false,
+      message: 'Sự kiện đã đủ số lượng người tham gia.',
+      data: enrichEventForUser(event, user)
+    });
+  }
+
+  const nowIso = new Date().toISOString();
+  const newRegistration = {
+    registration_id: `reg-${Date.now()}`,
+    user_id: user.user_id || 'usr-001',
+    db_user_id: Number(user.db_user_id) || 0,
+    full_name: user.full_name || 'Thành viên MiniLab',
+    email: user.email || '',
+    phone: user.phone || '',
+    avatar_url: user.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
+    status: 'REGISTERED',
+    registered_at: nowIso,
+  };
+
+  event.registrations = event.registrations.filter(r => !matchesUserRecord(r, user));
+  event.registrations.unshift(newRegistration);
+  event.registered_count = getActiveEventRegistrations(event).length;
+  event.current_participants = event.registered_count;
+
+  const esc = (v) => String(v || '').replace(/'/g, "''");
+  const dbEventId = Number(event.db_event_id) || 0;
+  const dbUserId = Number(user.db_user_id) || 0;
+  await runQuery(`
+    DECLARE @targetEventId INT = ${dbEventId > 0 ? dbEventId : `(SELECT TOP 1 event_id FROM Event WHERE event_code = '${esc(event.event_id)}')`};
+    DECLARE @targetUserId INT = ${dbUserId > 0 ? dbUserId : `(SELECT TOP 1 user_id FROM Users WHERE user_code = '${esc(user.user_id)}' OR email = '${esc(user.email)}')`};
+    IF @targetEventId IS NOT NULL AND @targetUserId IS NOT NULL
+    BEGIN
+      IF EXISTS (SELECT 1 FROM Event_Registration WHERE event_id = @targetEventId AND user_id = @targetUserId)
+        UPDATE Event_Registration
+        SET status = 'REGISTERED', registered_at = SYSUTCDATETIME()
+        WHERE event_id = @targetEventId AND user_id = @targetUserId;
+      ELSE
+        INSERT INTO Event_Registration (event_id, user_id, status)
+        VALUES (@targetEventId, @targetUserId, 'REGISTERED');
+    END
+  `).catch(() => {});
 
   return res.json({
     success: true,
-    message: 'Đăng ký tham gia sự kiện thành công! (Xác nhận nội bộ)',
-    data: event
+    message: 'Đăng ký tham gia sự kiện thành công!',
+    data: enrichEventForUser(event, user)
+  });
+};
+
+exports.unregisterEvent = async (req, res) => {
+  const { id } = req.params;
+  const user = req.user || {};
+  const event = mockEvents.find(e => e.event_id === id || String(e.db_event_id) === String(id));
+  if (!event) {
+    return res.status(404).json({ success: false, message: 'Không tìm thấy sự kiện' });
+  }
+
+  if (isEventHost(event, user)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Bạn là người tổ chức (Host) của sự kiện này.'
+    });
+  }
+
+  if (!Array.isArray(event.registrations)) {
+    event.registrations = [];
+  }
+
+  const activeRegs = getActiveEventRegistrations(event);
+  if (!activeRegs.some(r => matchesUserRecord(r, user))) {
+    return res.status(400).json({
+      success: false,
+      message: 'Bạn chưa đăng ký sự kiện này.',
+      data: enrichEventForUser(event, user)
+    });
+  }
+
+  event.registrations = event.registrations.filter(r => !matchesUserRecord(r, user));
+  event.registered_count = getActiveEventRegistrations(event).length;
+  event.current_participants = event.registered_count;
+
+  const esc = (v) => String(v || '').replace(/'/g, "''");
+  const dbEventId = Number(event.db_event_id) || 0;
+  const dbUserId = Number(user.db_user_id) || 0;
+  await runQuery(`
+    DECLARE @targetEventId INT = ${dbEventId > 0 ? dbEventId : `(SELECT TOP 1 event_id FROM Event WHERE event_code = '${esc(event.event_id)}')`};
+    DECLARE @targetUserId INT = ${dbUserId > 0 ? dbUserId : `(SELECT TOP 1 user_id FROM Users WHERE user_code = '${esc(user.user_id)}' OR email = '${esc(user.email)}')`};
+    IF @targetEventId IS NOT NULL AND @targetUserId IS NOT NULL
+    BEGIN
+      UPDATE Event_Registration
+      SET status = 'CANCELLED'
+      WHERE event_id = @targetEventId AND user_id = @targetUserId;
+    END
+  `).catch(() => {});
+
+  return res.json({
+    success: true,
+    message: 'Đã hủy đăng ký tham gia sự kiện.',
+    data: enrichEventForUser(event, user)
   });
 };
 

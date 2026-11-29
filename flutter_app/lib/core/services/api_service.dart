@@ -409,16 +409,119 @@ class ApiService {
     return [];
   }
 
-  Future<bool> registerForEvent(String eventId) async {
+  Future<Map<String, dynamic>> registerForEvent(String eventId) async {
     try {
       final res = await http.post(
         Uri.parse('${ApiConstants.baseUrl}${ApiConstants.events}/$eventId/register'),
         headers: _headers(),
       );
       final data = jsonDecode(res.body);
-      return data['success'] == true;
-    } catch (_) {}
-    return false;
+      return {
+        'success': data['success'] == true,
+        'message': (data['message'] ?? '').toString(),
+        'event': data['data'] is Map
+            ? EventModel.fromJson(Map<String, dynamic>.from(data['data'] as Map))
+            : null,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể kết nối máy chủ. Vui lòng thử lại.',
+        'event': null,
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> unregisterFromEvent(String eventId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.events}/$eventId/unregister'),
+        headers: _headers(),
+      );
+      final data = jsonDecode(res.body);
+      return {
+        'success': data['success'] == true,
+        'message': (data['message'] ?? '').toString(),
+        'event': data['data'] is Map
+            ? EventModel.fromJson(Map<String, dynamic>.from(data['data'] as Map))
+            : null,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể hủy đăng ký lúc này. Vui lòng thử lại.',
+        'event': null,
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> getEventRegistrations(String eventId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.events}/$eventId/registrations'),
+        headers: _headers(),
+      );
+      final data = jsonDecode(res.body);
+      final list = (data['data'] as List<dynamic>?)
+              ?.map((r) => EventRegistrationModel.fromJson(Map<String, dynamic>.from(r as Map)))
+              .toList() ??
+          [];
+      return {
+        'success': data['success'] == true,
+        'message': (data['message'] ?? '').toString(),
+        'registered_count': (data['registered_count'] as num?)?.toInt() ?? list.length,
+        'max_participants': (data['max_participants'] as num?)?.toInt() ?? 0,
+        'registrations': list,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể tải danh sách người đăng ký.',
+        'registered_count': 0,
+        'max_participants': 0,
+        'registrations': <EventRegistrationModel>[],
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> createEvent({
+    required String title,
+    required String location,
+    String type = 'PHOTOWALK',
+    String description = '',
+    String? date,
+    int maxParticipants = 20,
+    double fee = 0,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('${ApiConstants.baseUrl}${ApiConstants.events}'),
+        headers: _headers(),
+        body: jsonEncode({
+          'title': title,
+          'location': location,
+          'type': type,
+          'description': description,
+          if (date != null && date.isNotEmpty) 'date': date,
+          'max_participants': maxParticipants,
+          'fee': fee,
+        }),
+      );
+      final data = jsonDecode(res.body);
+      return {
+        'success': data['success'] == true,
+        'message': (data['message'] ?? '').toString(),
+        'event': data['data'] is Map
+            ? EventModel.fromJson(Map<String, dynamic>.from(data['data'] as Map))
+            : null,
+      };
+    } catch (_) {
+      return {
+        'success': false,
+        'message': 'Không thể tạo sự kiện lúc này.',
+        'event': null,
+      };
+    }
   }
 
   // Film Lab Portal Live Interaction
