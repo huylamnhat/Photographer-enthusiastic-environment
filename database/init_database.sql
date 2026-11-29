@@ -855,6 +855,7 @@ CREATE TABLE Post_Article (
     report_reason    NVARCHAR(500)  NULL,
     status           VARCHAR(15)    NOT NULL CONSTRAINT DF_Post_Status DEFAULT 'DRAFT',
     moderated_by     INT            NULL,
+    moderated_at     DATETIME2(0)   NULL,
     moderation_note  NVARCHAR(500)  NULL,
     view_count       INT            NOT NULL CONSTRAINT DF_Post_Views DEFAULT 0,
     published_at     DATETIME2(0)   NULL,

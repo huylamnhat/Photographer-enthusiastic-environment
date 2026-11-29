@@ -1,0 +1,85 @@
+services:
+  # 1. Microsoft SQL Server 2022 Express (tự động lưu dữ liệu bền vững vào volume)
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    container_name: minilab-sqlserver
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: "${DB_PASSWORD:-FilmLab@123456}"
+    ports:
+      - "${SQL_HOST_PORT:-14330}:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    networks:
+      - minilab-net
+
+  # 2. MiniLab Backend API (Node.js + tự động khởi tạo database/init_database.sql lần đầu)
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: minilab-backend
+    restart: unless-stopped
+    depends_on:
+      - sqlserver
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      PORT: "5000"
+      NODE_ENV: "${NODE_ENV:-production}"
+      JWT_SECRET: "${JWT_SECRET:-minilab_docker_jwt_secret_change_me_2026}"
+      DB_SERVER: "sqlserver"
+      DB_PORT: "1433"
+      DB_DATABASE: "${DB_DATABASE:-FilmLabPlatform}"
+      DB_WINDOWS_AUTH: "false"
+      DB_USER: "${DB_USER:-sa}"
+      DB_PASSWORD: "${DB_PASSWORD:-FilmLab@123456}"
+      DB_ENCRYPT: "false"
+      DB_TRUST_SERVER_CERT: "true"
+      DB_CONNECT_RETRIES: "20"
+      DB_CONNECT_RETRY_DELAY_MS: "3000"
+    ports:
+      - "${BACKEND_HOST_PORT:-5000}:5000"
+    volumes:
+      - backend_uploads:/app/backend/uploads
+    networks:
+      - minilab-net
+
+  # 3. Tailscale Funnel (tự mở cổng HTTPS công khai trỏ vào http://backend:5000)
+  # Chế độ TS_USERSPACE=true chạy mượt trên Docker Desktop (Windows / macOS / Linux)
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: minilab-tailscale
+    hostname: "${TS_HOSTNAME:-minilab-backend}"
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    env_file:
+      - path: .env.docker
+        required: false
+    environment:
+      TS_HOSTNAME: "${TS_HOSTNAME:-minilab-backend}"
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"
+      TS_STATE_DIR: "/var/lib/tailscale"
+      TS_USERSPACE: "true"
+      TS_SERVE_CONFIG: "/config/tailscale-serve.json"
+      TS_EXTRA_ARGS: "--accept-dns=false"
+    volumes:
+      - tailscale_state:/var/lib/tailscale
+      - ./docker/tailscale-serve.json:/config/tailscale-serve.json:ro
+    networks:
+      - minilab-net
+
+volumes:
+  sqlserver_data:
+  backend_uploads:
+  tailscale_state:
+
+networks:
+  minilab-net:
+    driver: bridge

@@ -301,12 +301,64 @@ async function runQuery(sqlQuery) {
   if (pool && !useWindowsSqlClient) {
     return pool.request().query(sqlQuery);
   }
-  return queryViaWindowsAuth(sqlQuery);
+  if (useWindowsSqlClient || process.platform === 'win32') {
+    return queryViaWindowsAuth(sqlQuery);
+  }
+  throw new Error('SQL Server TCP connection pool is not connected.');
+}
+
+async function runInitDatabaseSqlViaTcp(masterPool) {
+  const sqlFilePath = path.resolve(__dirname, '../../../database/init_database.sql');
+  if (!fs.existsSync(sqlFilePath)) {
+    throw new Error(`Không tìm thấy file ${sqlFilePath}`);
+  }
+  const scriptText = fs.readFileSync(sqlFilePath, 'utf8');
+  const batches = scriptText
+    .split(/^\s*GO\s*$/gim)
+    .map((b) => b.trim())
+    .filter((b) => b.length > 0);
+
+  let currentDb = 'master';
+  let activePool = masterPool;
+  let targetPool = null;
+
+  try {
+    for (const batch of batches) {
+      if (/^USE\s+\[?master\]?\s*;?$/i.test(batch)) {
+        currentDb = 'master';
+        activePool = masterPool;
+        continue;
+      }
+      const useTargetMatch = batch.match(/^USE\s+\[?([a-zA-Z0-9_]+)\]?\s*;?$/i);
+      if (useTargetMatch) {
+        currentDb = useTargetMatch[1];
+        if (currentDb.toLowerCase() === 'master') {
+          activePool = masterPool;
+        } else {
+          if (targetPool) {
+            await targetPool.close().catch(() => {});
+          }
+          targetPool = await new sql.ConnectionPool({
+            ...config.DB,
+            database: currentDb,
+            requestTimeout: 120000,
+          }).connect();
+          activePool = targetPool;
+        }
+        continue;
+      }
+      await activePool.request().batch(batch);
+    }
+  } finally {
+    if (targetPool) {
+      await targetPool.close().catch(() => {});
+    }
+  }
 }
 
 async function initDatabase() {
   // 1. Try Windows Authentication first if DB_WINDOWS_AUTH is enabled (matches SSMS localhost\SQLEXPRESS)
-  if (config.DB_WINDOWS_AUTH) {
+  if (config.DB_WINDOWS_AUTH && process.platform === 'win32') {
     try {
       // Step 1a: Verify SQL Server instance is reachable and check if FilmLabPlatform has the 3-way synchronized seed
       const checkRes = await queryViaWindowsAuth(
@@ -332,25 +384,78 @@ async function initDatabase() {
     }
   }
 
-  // 2. Fallback to 'mssql' package (TCP/IP + SQL Login)
+  // 2. Fallback / Primary Linux & Docker mode: 'mssql' package (TCP/IP + SQL Login)
   if (sql) {
-    try {
-      pool = await new sql.ConnectionPool(config.DB).connect();
-      useWindowsSqlClient = false;
-      dbStatus.connected = true;
-      dbStatus.mode = 'SQL_SERVER_TCP';
-      dbStatus.error = null;
-      console.log(`[SQL Server]: Đã kết nối thành công tới ${dbStatus.server}/${dbStatus.database} (SQL Login)`);
-      await syncStoreFromSqlServer();
-      return dbStatus;
-    } catch (err) {
-      dbStatus.connected = false;
-      dbStatus.mode = 'DISCONNECTED';
-      dbStatus.error = err.message;
-      console.log(`[SQL Server]: Không thể kết nối (${err.message}) -> Vui lòng kiểm tra SQL Server (${dbStatus.server}) và chắc chắn đã chạy database/init_database.sql`);
-      await hydratePersistedDriveLinks();
-      return dbStatus;
+    const maxAttempts = Number(process.env.DB_CONNECT_RETRIES || (config.DB_WINDOWS_AUTH ? 1 : 15));
+    const retryDelayMs = Number(process.env.DB_CONNECT_RETRY_DELAY_MS || 3000);
+    let lastErr = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      let masterPool = null;
+      try {
+        masterPool = await new sql.ConnectionPool({
+          ...config.DB,
+          database: 'master',
+          connectionTimeout: 15000,
+          requestTimeout: 120000,
+        }).connect();
+
+        const targetDbName = String(config.DB.database || 'FilmLabPlatform').replace(/'/g, "''");
+        const dbCheck = await masterPool.request().query(`SELECT DB_ID(N'${targetDbName}') AS id`);
+        let needsInit = !dbCheck.recordset?.[0]?.id;
+
+        if (!needsInit) {
+          const checkPool = await new sql.ConnectionPool({
+            ...config.DB,
+            connectionTimeout: 15000,
+          }).connect();
+          try {
+            const cntRes = await checkPool.request().query(
+              "SELECT CASE WHEN OBJECT_ID('dbo.Orders', 'U') IS NOT NULL THEN (SELECT COUNT(*) FROM dbo.Orders) ELSE 0 END AS cnt"
+            );
+            if (Number(cntRes.recordset?.[0]?.cnt || 0) < 8) {
+              needsInit = true;
+            }
+          } finally {
+            await checkPool.close().catch(() => {});
+          }
+        }
+
+        if (needsInit) {
+          console.log(`[SQL Server TCP]: Đang tự động khởi tạo CSDL ${targetDbName} từ database/init_database.sql...`);
+          await runInitDatabaseSqlViaTcp(masterPool);
+          console.log(`[SQL Server TCP]: Đã khởi tạo đầy đủ bảng & dữ liệu mẫu cho ${targetDbName}!`);
+        }
+
+        await masterPool.close().catch(() => {});
+        masterPool = null;
+
+        pool = await new sql.ConnectionPool(config.DB).connect();
+        useWindowsSqlClient = false;
+        dbStatus.connected = true;
+        dbStatus.mode = 'SQL_SERVER_TCP';
+        dbStatus.error = null;
+        console.log(`[SQL Server]: Đã kết nối thành công tới ${dbStatus.server}/${dbStatus.database} (SQL Login)`);
+        await syncStoreFromSqlServer();
+        return dbStatus;
+      } catch (err) {
+        lastErr = err;
+        if (masterPool) {
+          await masterPool.close().catch(() => {});
+        }
+        if (attempt < maxAttempts) {
+          console.log(`[SQL Server TCP]: Lần ${attempt}/${maxAttempts} chưa sẵn sàng (${err.message.split('\n')[0]}), thử lại sau ${retryDelayMs / 1000}s...`);
+          await new Promise((r) => setTimeout(r, retryDelayMs));
+        }
+      }
     }
+
+    dbStatus.connected = false;
+    dbStatus.mode = 'DISCONNECTED';
+    dbStatus.error = lastErr ? lastErr.message : 'Không thể kết nối SQL Server TCP';
+    console.log(`[SQL Server]: Không thể kết nối (${dbStatus.error}) -> Vui lòng kiểm tra SQL Server (${dbStatus.server}) và chắc chắn đã chạy database/init_database.sql`);
+    await hydratePersistedDriveLinks();
+    return dbStatus;
   }
 
   dbStatus.connected = false;

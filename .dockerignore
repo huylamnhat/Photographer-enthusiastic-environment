@@ -1,0 +1,26 @@
+.git
+.github
+.vscode
+.idea
+flutter_app
+design
+doc
+images
+
+# Không bao giờ đóng gói bí mật .env hay node_modules cục bộ vào Docker image
+*.env
+*.env.*
+!.env.example
+!.env.docker.example
+backend/.env
+backend/.env.*
+backend/node_modules
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+*.log
+*.apk
+*.zip
+*.bak
+*.mdf
+*.ldf
